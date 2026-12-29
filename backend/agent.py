@@ -307,6 +307,12 @@ def research_single_company(
     if not contact_role:
         contact_role = "Not publicly disclosed"
 
+    published_email = str(data.get("published_email") or "").strip()
+    if published_email.lower() in ("not publicly disclosed", "none", "n/a"):
+        published_email = ""
+    if not published_email and outsource and outsource[0].email.lower() not in ("not publicly disclosed", "none", "n/a", ""):
+        published_email = outsource[0].email
+
     if marketing_contact.lower() in ("not publicly disclosed", "none", "n/a", ""):
         fb = _find_marketing_contact_fallback(company, provider, resolved_key, model)
         fb_name = str(fb.get("marketing_contact") or "").strip()
@@ -330,12 +336,6 @@ def research_single_company(
                         other_details="Found via dedicated LinkedIn/leadership search",
                     )
                 )
-
-    published_email = str(data.get("published_email") or "").strip()
-    if published_email.lower() in ("not publicly disclosed", "none", "n/a"):
-        published_email = ""
-    if not published_email and outsource and outsource[0].email.lower() not in ("not publicly disclosed", "none", "n/a", ""):
-        published_email = outsource[0].email
 
     raw_check = str(data.get("contact_check") or "Verify role").strip()
     contact_check = raw_check if raw_check in ("Strong", "Verify role", "Not found") else "Verify role"
