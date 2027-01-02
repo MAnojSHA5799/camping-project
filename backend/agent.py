@@ -32,6 +32,14 @@ def _extract_json_block(text: str, repair_api_key: Optional[str] = None, repair_
         if start != -1 and end != -1 and end > start:
             candidate = text[start : end + 1]
     if not candidate:
+        if repair_api_key:
+            client = OpenAI(api_key=repair_api_key)
+            fixed = client.responses.create(
+                model=repair_model,
+                input=f"Convert the following research findings into a single strictly valid JSON object matching the requested schema (use 'Not found' / 'Not shown' for missing fields). Return ONLY the JSON object:\n\n{text}",
+                text={"format": {"type": "json_object"}},
+            )
+            return json.loads(fixed.output_text)
         raise ValueError("No valid JSON object found in LLM response")
     try:
         return json.loads(candidate)
