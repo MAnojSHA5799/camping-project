@@ -478,7 +478,20 @@ Return ONLY a valid JSON object matching this exact schema:
     data["date_status"] = dstat
     data["page_checked_on"] = today_ddmmyy
 
-    return CampaignCalendarRow(**data)
+    if not data.get("main_company"):
+        data["main_company"] = str(data.get("company") or query.split()[0])
+    if not data.get("campaign"):
+        ev = data.get("event")
+        if isinstance(ev, dict):
+            data["campaign"] = str(ev.get("name") or query)
+        elif isinstance(ev, str):
+            data["campaign"] = ev
+        else:
+            data["campaign"] = query
+
+    valid_fields = set(CampaignCalendarRow.model_fields.keys())
+    clean_data = {k: v for k, v in data.items() if k in valid_fields and v is not None}
+    return CampaignCalendarRow(**clean_data)
 
 
 def discover_additional_competitors(
