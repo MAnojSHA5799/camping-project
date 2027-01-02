@@ -83,6 +83,44 @@ export interface CompanyResearchRow {
   error?: string | null;
 }
 
+export interface CampaignCalendarRow {
+  month: string;
+  main_company: string;
+  campaign: string;
+  host: string;
+  starts: string;
+  last_entry_date: string;
+  ends: string;
+  date_status: "Confirmed" | "Estimated" | "Unverified";
+  campaign_link_label: string;
+  campaign_link_url: string;
+  write_to_first_name: string;
+  write_to_first_org: string;
+  first_contact: string;
+  first_contact_confidence: "green" | "yellow" | "orange" | "none";
+  how_sure: string;
+  host_handler_name: string;
+  host_handler_role: string;
+  host_contact: string;
+  host_decision_maker_name: string;
+  host_decision_maker_role: string;
+  host_decision_maker_email: string;
+  main_company_contact: string;
+  main_company_dm_name: string;
+  main_company_dm_role: string;
+  main_company_dm_email: string;
+  fit_for_creators: "High" | "Medium" | "Low";
+  pitch_from: string;
+  campaign_type: string;
+  who_it_is_for: string;
+  country: string;
+  city: string;
+  notes: string;
+  what_changed: string;
+  page_checked_on: string;
+  error?: string | null;
+}
+
 export interface ResearchSession {
   session_id: string;
   created_at: string;

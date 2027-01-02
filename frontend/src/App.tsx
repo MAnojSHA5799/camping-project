@@ -12,9 +12,9 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import type { CompanyResearchRow, ResearchSession, SessionSummary } from "./types";
+import type { CampaignCalendarRow, CompanyResearchRow, ResearchSession, SessionSummary } from "./types";
 
-type TabId = "client" | "main" | "affiliates" | "ads" | "spend" | "top15";
+type TabId = "campaign" | "client" | "main" | "affiliates" | "ads" | "spend" | "top15";
 
 export default function App() {
   const [health, setHealth] = useState<{
@@ -27,6 +27,16 @@ export default function App() {
   } | null>(null);
   const [defaultCompanies, setDefaultCompanies] = useState<string[]>([]);
   const [clientFindingCompanies, setClientFindingCompanies] = useState<string[]>([]);
+  const [campaignPreset, setCampaignPreset] = useState<string[]>([]);
+  const [researchMode, setResearchMode] = useState<"campaign" | "company">("campaign");
+  const [targetMonth, setTargetMonth] = useState("Jan-27");
+  const [campaignRows, setCampaignRows] = useState<CampaignCalendarRow[]>([]);
+  const [campaignProgress, setCampaignProgress] = useState<{ running: boolean; done: number; total: number; current: string }>({
+    running: false,
+    done: 0,
+    total: 0,
+    current: "",
+  });
   const [companiesText, setCompaniesText] = useState("");
   const [promptText, setPromptText] = useState("");
   const [provider, setProvider] = useState<"openai" | "gemini">("openai");
@@ -40,7 +50,7 @@ export default function App() {
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabId>("client");
+  const [activeTab, setActiveTab] = useState<TabId>("campaign");
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -61,10 +71,18 @@ export default function App() {
       .then((d) => {
         setDefaultCompanies(d.companies || []);
         setClientFindingCompanies(d.client_finding_companies || []);
-        setCompaniesText((d.client_finding_companies || d.companies || []).join("\n"));
+        setCampaignPreset(d.campaign_calendar_preset || []);
+        setCompaniesText((d.campaign_calendar_preset || d.client_finding_companies || d.companies || []).join("\n"));
         setPromptText(d.prompt || "");
       })
       .catch(() => {});
+
+    try {
+      const savedCal = localStorage.getItem("gethyrd_campaign_calendar");
+      if (savedCal) setCampaignRows(JSON.parse(savedCal));
+    } catch {
+      // ignore
+    }
 
     refreshSessions(true);
   }, []);
@@ -143,6 +161,75 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
+  function downloadCampaignCalendarCsv() {
+    if (campaignRows.length === 0) return;
+    const headers = [
+      "Month", "Main company (owner)", "Campaign", "Host (runs it)", "Starts", "Last entry date",
+      "Ends", "Date status", "Campaign link", "Campaign URL", "Write to first",
+      "First email or phone", "Email confidence", "How sure", "Host: who handles it",
+      "Host: email or phone", "Host: decision maker", "Host: decision maker email",
+      "Main company: email or phone", "Main company: decision maker", "Main company: decision maker email",
+      "Fit for your creators", "Pitch from", "Type", "Who it is for", "Country", "City",
+      "Notes", "What changed", "Page checked on",
+    ];
+    const esc = (v: string) => `"${String(v || "").replace(/"/g, '""')}"`;
+    const rows = campaignRows.map((r) => [
+      r.month, r.main_company, r.campaign, r.host, r.starts, r.last_entry_date,
+      r.ends, r.date_status, r.campaign_link_label, r.campaign_link_url,
+      `${r.write_to_first_name}${r.write_to_first_org ? ` (${r.write_to_first_org})` : ""}`,
+      r.first_contact, r.first_contact_confidence, r.how_sure,
+      `${r.host_handler_name}${r.host_handler_role ? ` — ${r.host_handler_role}` : ""}`,
+      r.host_contact,
+      `${r.host_decision_maker_name}${r.host_decision_maker_role ? ` — ${r.host_decision_maker_role}` : ""}`,
+      r.host_decision_maker_email, r.main_company_contact,
+      `${r.main_company_dm_name}${r.main_company_dm_role ? ` — ${r.main_company_dm_role}` : ""}`,
+      r.main_company_dm_email, r.fit_for_creators, r.pitch_from, r.campaign_type,
+      r.who_it_is_for, r.country, r.city, r.notes, r.what_changed, r.page_checked_on,
+    ].map(esc).join(","));
+    const blob = new Blob([[headers.map(esc).join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gethyrd-campaign-calendar-${targetMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleStartCampaignCalendar(items: string[]) {
+    setCampaignRows([]);
+    setCampaignProgress({ running: true, done: 0, total: items.length, current: items[0] || "" });
+    setShowConfig(false);
+    setActiveTab("campaign");
+    const collected: CampaignCalendarRow[] = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const q = items[i];
+      setCampaignProgress({ running: true, done: i, total: items.length, current: q });
+      const res = await fetch("/api/research/campaign-calendar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company: q,
+          target_month: targetMonth,
+          provider,
+          api_key: apiKey.trim() || undefined,
+          model,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.detail || `Failed on ${q}`);
+        setCampaignProgress((p) => ({ ...p, running: false, current: "" }));
+        return;
+      }
+      collected.push(data);
+      setCampaignRows([...collected]);
+      localStorage.setItem("gethyrd_campaign_calendar", JSON.stringify(collected));
+    }
+
+    setCampaignProgress({ running: false, done: items.length, total: items.length, current: "" });
+  }
+
   async function handleStartResearch() {
     setErrorMsg(null);
     setStarting(true);
@@ -151,6 +238,12 @@ export default function App() {
         .split(/[\n,]+/)
         .map((s) => s.trim())
         .filter(Boolean);
+
+      if (researchMode === "campaign") {
+        setStarting(false);
+        await handleStartCampaignCalendar(companies);
+        return;
+      }
 
       if (health?.serverless) {
         const sid = Math.random().toString(36).slice(2, 10);
@@ -325,6 +418,12 @@ export default function App() {
             {showConfig ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             Agent Config
           </button>
+          {campaignRows.length > 0 && (
+            <button type="button" className="btn btn-primary" onClick={downloadCampaignCalendarCsv}>
+              <Download size={16} />
+              Export Campaign Calendar CSV
+            </button>
+          )}
           {activeSession && results.length > 0 && (
             <>
               <button type="button" className="btn btn-primary" onClick={downloadClientFindingCsv}>
@@ -346,6 +445,34 @@ export default function App() {
         <section className="card">
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+              <select
+                className="select"
+                value={researchMode}
+                onChange={(e) => {
+                  const m = e.target.value === "company" ? "company" : "campaign";
+                  setResearchMode(m);
+                  if (m === "campaign") {
+                    setActiveTab("campaign");
+                    if (campaignPreset.length) setCompaniesText(campaignPreset.join("\n"));
+                  } else {
+                    setActiveTab("client");
+                    if (clientFindingCompanies.length) setCompaniesText(clientFindingCompanies.join("\n"));
+                  }
+                }}
+              >
+                <option value="campaign">Mode: Campaign Calendar (28-Col)</option>
+                <option value="company">Mode: Client Finding / Job Portals</option>
+              </select>
+              {researchMode === "campaign" && (
+                <input
+                  className="input"
+                  style={{ width: 95 }}
+                  value={targetMonth}
+                  onChange={(e) => setTargetMonth(e.target.value)}
+                  placeholder="Jan-27"
+                  title="Target Month (e.g. Jan-27)"
+                />
+              )}
               <select
                 className="select"
                 value={provider}
@@ -399,11 +526,11 @@ export default function App() {
 
             <button
               className="btn btn-primary"
-              disabled={starting || activeSession?.status === "running"}
+              disabled={starting || activeSession?.status === "running" || campaignProgress.running}
               onClick={handleStartResearch}
             >
-              {activeSession?.status === "running" ? <RefreshCw size={16} /> : <Play size={16} />}
-              {activeSession?.status === "running" ? "Agent Running..." : "Run Deep Research Agent"}
+              {activeSession?.status === "running" || campaignProgress.running ? <RefreshCw size={16} /> : <Play size={16} />}
+              {activeSession?.status === "running" || campaignProgress.running ? "Agent Running..." : "Run Deep Research Agent"}
             </button>
           </div>
 
@@ -417,20 +544,40 @@ export default function App() {
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
                 <label className="label" style={{ marginBottom: 0 }}>Target Companies (one per line)</label>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="btn"
                     style={{ padding: "3px 8px", fontSize: "0.75rem" }}
-                    onClick={() => setCompaniesText(clientFindingCompanies.join("\n"))}
+                    onClick={() => {
+                      setResearchMode("campaign");
+                      setActiveTab("campaign");
+                      setCompaniesText(campaignPreset.join("\n"));
+                    }}
                   >
-                    Client Finding Preset (7)
+                    Campaign Calendar (10)
                   </button>
                   <button
                     type="button"
                     className="btn"
                     style={{ padding: "3px 8px", fontSize: "0.75rem" }}
-                    onClick={() => setCompaniesText(defaultCompanies.join("\n"))}
+                    onClick={() => {
+                      setResearchMode("company");
+                      setActiveTab("client");
+                      setCompaniesText(clientFindingCompanies.join("\n"));
+                    }}
+                  >
+                    Client Finding (7)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "3px 8px", fontSize: "0.75rem" }}
+                    onClick={() => {
+                      setResearchMode("company");
+                      setActiveTab("client");
+                      setCompaniesText(defaultCompanies.join("\n"));
+                    }}
                   >
                     All Job Portals (23)
                   </button>
@@ -452,6 +599,29 @@ export default function App() {
                 onChange={(e) => setPromptText(e.target.value)}
               />
             </div>
+          </div>
+        </section>
+      )}
+
+      {campaignProgress.running && (
+        <section className="card">
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.88rem" }}>
+            <span>
+              <Sparkles size={15} style={{ verticalAlign: "middle", marginRight: 6, color: "#60a5fa" }} />
+              Researching Campaign: <strong>{campaignProgress.current}</strong>
+            </span>
+            <span>
+              {campaignProgress.done} / {campaignProgress.total} (
+              {campaignProgress.total > 0 ? Math.round((campaignProgress.done / campaignProgress.total) * 100) : 0}%)
+            </span>
+          </div>
+          <div className="progress-bar-wrap">
+            <div
+              className="progress-bar-fill"
+              style={{
+                width: `${campaignProgress.total > 0 ? Math.round((campaignProgress.done / campaignProgress.total) * 100) : 0}%`,
+              }}
+            />
           </div>
         </section>
       )}
@@ -497,6 +667,9 @@ export default function App() {
       </section>
 
       <div className="tabs">
+        <button className={`tab ${activeTab === "campaign" ? "active" : ""}`} onClick={() => setActiveTab("campaign")}>
+          Campaign Calendar ({campaignRows.length})
+        </button>
         <button className={`tab ${activeTab === "client" ? "active" : ""}`} onClick={() => setActiveTab("client")}>
           Client Finding Table ({filteredResults.length})
         </button>
@@ -544,7 +717,119 @@ export default function App() {
         </div>
       </div>
 
-      {results.length === 0 ? (
+      {activeTab === "campaign" ? (
+        campaignRows.length === 0 ? (
+          <div className="card empty-state">
+            <p style={{ fontSize: "1rem", marginBottom: 6 }}>No Campaign Calendar data loaded yet.</p>
+            <p style={{ fontSize: "0.875rem" }}>
+              Select <strong>Mode: Campaign Calendar (28-Col)</strong> and click <strong>Run Deep Research Agent</strong> above.
+            </p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Main company (owner)</th>
+                  <th>Campaign</th>
+                  <th>Host (runs it)</th>
+                  <th>Starts</th>
+                  <th>Last entry date</th>
+                  <th>Ends</th>
+                  <th>Date status</th>
+                  <th>Campaign link</th>
+                  <th>Write to first</th>
+                  <th>First email or phone</th>
+                  <th>How sure</th>
+                  <th>Host: who handles it</th>
+                  <th>Host: email or phone</th>
+                  <th>Host: decision maker</th>
+                  <th>Host: decision maker email</th>
+                  <th>Main company: email or phone</th>
+                  <th>Main company: decision maker</th>
+                  <th>Main company: decision maker email</th>
+                  <th>Fit for your creators</th>
+                  <th>Pitch from</th>
+                  <th>Type</th>
+                  <th>Who it is for</th>
+                  <th>Country</th>
+                  <th>City</th>
+                  <th>Notes</th>
+                  <th>What changed</th>
+                  <th>Page checked on</th>
+                </tr>
+              </thead>
+              <tbody>
+                {campaignRows.map((row, idx) => {
+                  const pillClass =
+                    row.first_contact_confidence === "green"
+                      ? "email-pill-green"
+                      : row.first_contact_confidence === "yellow"
+                        ? "email-pill-yellow"
+                        : row.first_contact_confidence === "orange"
+                          ? "email-pill-orange"
+                          : "";
+                  return (
+                    <tr key={`${row.main_company}-${idx}`}>
+                      <td>{row.month}</td>
+                      <td><strong>{row.main_company}</strong></td>
+                      <td style={{ minWidth: 200 }}>{row.campaign}</td>
+                      <td>{row.host}</td>
+                      <td>{row.starts}</td>
+                      <td>{row.last_entry_date}</td>
+                      <td>{row.ends}</td>
+                      <td><span className={badgeForStatus(row.date_status === "Confirmed" ? "Verified" : "Partially Verified")}>{row.date_status}</span></td>
+                      <td>
+                        {row.campaign_link_url ? (
+                          <a href={row.campaign_link_url} target="_blank" rel="noreferrer">
+                            {row.campaign_link_label || "Campaign page"} <ExternalLink size={11} />
+                          </a>
+                        ) : (
+                          row.campaign_link_label || "Not found"
+                        )}
+                      </td>
+                      <td style={{ minWidth: 160 }}>
+                        <div><strong>{row.write_to_first_name}</strong></div>
+                        {row.write_to_first_org && <div className="outsource-meta">{row.write_to_first_org}</div>}
+                      </td>
+                      <td style={{ minWidth: 190 }}>
+                        <span className={pillClass}>{row.first_contact}</span>
+                      </td>
+                      <td>{row.how_sure}</td>
+                      <td style={{ minWidth: 170 }}>
+                        <div>{row.host_handler_name}</div>
+                        {row.host_handler_role && <div className="outsource-meta">{row.host_handler_role}</div>}
+                      </td>
+                      <td>{row.host_contact}</td>
+                      <td style={{ minWidth: 170 }}>
+                        <div>{row.host_decision_maker_name}</div>
+                        {row.host_decision_maker_role && <div className="outsource-meta">{row.host_decision_maker_role}</div>}
+                      </td>
+                      <td>{row.host_decision_maker_email}</td>
+                      <td>{row.main_company_contact}</td>
+                      <td style={{ minWidth: 170 }}>
+                        <div>{row.main_company_dm_name}</div>
+                        {row.main_company_dm_role && <div className="outsource-meta">{row.main_company_dm_role}</div>}
+                      </td>
+                      <td>{row.main_company_dm_email}</td>
+                      <td><span className={badgeForPriority(row.fit_for_creators)}>{row.fit_for_creators}</span></td>
+                      <td>{row.pitch_from}</td>
+                      <td>{row.campaign_type}</td>
+                      <td>{row.who_it_is_for}</td>
+                      <td>{row.country}</td>
+                      <td>{row.city}</td>
+                      <td style={{ minWidth: 300 }}>{row.notes}</td>
+                      <td>{row.what_changed}</td>
+                      <td>{row.page_checked_on}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : results.length === 0 ? (
         <div className="card empty-state">
           <p style={{ fontSize: "1rem", marginBottom: 6 }}>No research data loaded yet.</p>
           <p style={{ fontSize: "0.875rem" }}>

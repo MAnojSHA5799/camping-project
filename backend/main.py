@@ -15,11 +15,23 @@ from fastapi.responses import StreamingResponse
 
 from agent import (
     discover_additional_competitors,
+    research_campaign_calendar_item,
     research_single_company,
     resolve_provider_credentials,
 )
-from models import CompanyResearchRow, ResearchRequest, ResearchSession, SingleCompanyRequest
-from prompts import CLIENT_FINDING_COMPANIES, DEEP_RESEARCH_PROMPT, DEFAULT_COMPANIES
+from models import (
+    CampaignCalendarRow,
+    CompanyResearchRow,
+    ResearchRequest,
+    ResearchSession,
+    SingleCompanyRequest,
+)
+from prompts import (
+    CAMPAIGN_CALENDAR_PRESET,
+    CLIENT_FINDING_COMPANIES,
+    DEEP_RESEARCH_PROMPT,
+    DEFAULT_COMPANIES,
+)
 from storage import delete_session, get_session, load_all_sessions, save_session
 
 load_dotenv(Path(__file__).parent / ".env")
@@ -120,6 +132,7 @@ def get_defaults() -> dict:
     return {
         "companies": DEFAULT_COMPANIES,
         "client_finding_companies": CLIENT_FINDING_COMPANIES,
+        "campaign_calendar_preset": CAMPAIGN_CALENDAR_PRESET,
         "prompt": DEEP_RESEARCH_PROMPT,
     }
 
@@ -154,6 +167,32 @@ def remove_session(session_id: str) -> dict:
     if not delete_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
     return {"deleted": True}
+
+
+@app.post("/api/research/campaign-calendar")
+def research_campaign_calendar_sync(req: SingleCompanyRequest) -> CampaignCalendarRow:
+    try:
+        resolved_key, resolved_model = resolve_provider_credentials(req.provider, req.api_key, req.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        return research_campaign_calendar_item(
+            query=req.company.strip(),
+            target_month=req.target_month or "Jan-27",
+            provider=req.provider,
+            api_key=resolved_key,
+            model_name=resolved_model,
+        )
+    except Exception as exc:
+        return CampaignCalendarRow(
+            month=req.target_month or "Jan-27",
+            main_company=req.company.strip(),
+            campaign="Research failed",
+            date_status="Unverified",
+            notes=f"Research failed: {exc}",
+            error=str(exc),
+        )
 
 
 @app.post("/api/research/company")

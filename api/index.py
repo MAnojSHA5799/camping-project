@@ -26,3 +26,4 @@ class VercelPathFixMiddleware:
 
 
 app = VercelPathFixMiddleware(_fastapi_app)
+

@@ -1,3 +1,16 @@
+CAMPAIGN_CALENDAR_PRESET = [
+    "iQOO TechQuest hackathon Reskilll",
+    "WealthNest National Case Study Challenge Unstop",
+    "IAMAI NMIT Bengaluru National AI Hackathon Robothon Internshala",
+    "IRYS AI Olympiad Prove and Build Hack2skill",
+    "Odoo India JG University Hackathon",
+    "Ceptra Labs Flat Hack 605",
+    "CoBuild SkillOP CodeBuild 2.0 DTU",
+    "Honda Digital Innovation India SOZO T-Hub",
+    "Zoho Developer Community Hackathon",
+    "Krish Naik Academy AI System Design bootcamp",
+]
+
 CLIENT_FINDING_COMPANIES = [
     "Newton School",
     "Coding Ninjas",

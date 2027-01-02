@@ -100,6 +100,45 @@ class SingleCompanyRequest(BaseModel):
     provider: Literal["openai", "gemini"] = "openai"
     api_key: Optional[str] = None
     model: Optional[str] = None
+    target_month: Optional[str] = None
+
+
+class CampaignCalendarRow(BaseModel):
+    month: str = "Jan-27"
+    main_company: str
+    campaign: str = ""
+    host: str = "Runs it itself"
+    starts: str = "Open now"
+    last_entry_date: str = "Not shown"
+    ends: str = "Not shown"
+    date_status: Literal["Confirmed", "Estimated", "Unverified"] = "Confirmed"
+    campaign_link_label: str = "Campaign page"
+    campaign_link_url: str = ""
+    write_to_first_name: str = "Not found"
+    write_to_first_org: str = ""
+    first_contact: str = "Not found"
+    first_contact_confidence: Literal["green", "yellow", "orange", "none"] = "none"
+    how_sure: str = "Not found"
+    host_handler_name: str = "Same as main company"
+    host_handler_role: str = ""
+    host_contact: str = "Same as main company"
+    host_decision_maker_name: str = "Same as main company"
+    host_decision_maker_role: str = ""
+    host_decision_maker_email: str = "Same as main company"
+    main_company_contact: str = "Not found"
+    main_company_dm_name: str = "Not found"
+    main_company_dm_role: str = ""
+    main_company_dm_email: str = "Not found"
+    fit_for_creators: Literal["High", "Medium", "Low"] = "Medium"
+    pitch_from: str = "Now"
+    campaign_type: str = "Hackathon"
+    who_it_is_for: str = "IT"
+    country: str = "India"
+    city: str = "Online"
+    notes: str = ""
+    what_changed: str = "New row"
+    page_checked_on: str = ""
+    error: Optional[str] = None
 
 
 class ResearchRequest(BaseModel):

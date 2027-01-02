@@ -14,6 +14,7 @@ from models import (
     AdCampaignEvidence,
     AdExpenditureDetail,
     AffiliateDetail,
+    CampaignCalendarRow,
     CompanyResearchRow,
     OutsourceContact,
     PartnerRankingDetail,
@@ -374,6 +375,102 @@ def research_single_company(
         partner_ranking=rank,
         researched_at=data["researched_at"],
     )
+
+
+def research_campaign_calendar_item(
+    query: str,
+    target_month: str = "Jan-27",
+    provider: Literal["openai", "gemini"] = "openai",
+    api_key: Optional[str] = None,
+    model_name: Optional[str] = None,
+) -> CampaignCalendarRow:
+    """Research an Indian hackathon/competition/bootcamp/hiring campaign into the 28-column Campaign Calendar schema."""
+    resolved_key, model = resolve_provider_credentials(provider, api_key, model_name)
+    today_ddmmyy = datetime.now(timezone.utc).strftime("%d-%b-%y")
+
+    instruction = f"""
+You are a Senior Partnership & Creator Campaign Intelligence Researcher for GetHyrd (India).
+TODAY'S DATE: {today_ddmmyy}
+TARGET MONTH: {target_month}
+CAMPAIGN / COMPANY QUERY: {query}
+
+Conduct live web search on "{query}" (focusing on India, active/upcoming hackathons, competitions, bootcamps, or hiring campaigns around {target_month}).
+You MUST separate:
+1. **Main company (owner)**: The brand sponsoring or owning the campaign (e.g., iQOO, WealthNest, Odoo India, Zoho, Honda Digital Innovation India).
+2. **Host (runs it)**: The platform/agency running operations (e.g., Reskilll, Unstop, Internshala, Hack2skill, T-Hub). If the main company runs it directly without an external host, set `"host": "Runs it itself"`, and set `host_handler_name`, `host_contact`, `host_decision_maker_name`, `host_decision_maker_email` to `"Same as main company"`.
+
+EMAIL / PHONE CONFIDENCE COLOR RULE (CRITICAL):
+- `"green"`: Email/phone explicitly printed on the official campaign/company/host page.
+- `"yellow"`: Likely / verified team or role email from official domain or credible source.
+- `"orange"`: Educated pattern guess (must be clearly marked as likely/guess in `how_sure`).
+- `"none"`: If no email/phone is found (set `first_contact` to `"Not found"`).
+
+Return ONLY a valid JSON object matching this exact schema:
+{{
+  "month": "{target_month}",
+  "main_company": "Owner brand name",
+  "campaign": "Exact campaign / hackathon / competition name",
+  "host": "Reskilll | Unstop | Internshala | Hack2skill | T-Hub | Runs it itself | ...",
+  "starts": "DD-MMM-YY or 'Open now'",
+  "last_entry_date": "DD-MMM-YY or 'Before ...' or 'Not shown'",
+  "ends": "DD-MMM-YY or 'Not shown'",
+  "date_status": "Confirmed | Estimated | Unverified",
+  "campaign_link_label": "Campaign page | Listing page | Event page",
+  "campaign_link_url": "Exact verified URL of the campaign/listing page",
+  "write_to_first_name": "Best first person(s) to email (e.g. 'Arpit Khandelwal and Sameera') or 'Not found'",
+  "write_to_first_org": "Their org/role (e.g. 'Reskilll (host)' or 'Odoo India')",
+  "first_contact": "Best email(s) or phone, or 'Not found'",
+  "first_contact_confidence": "green | yellow | orange | none",
+  "how_sure": "Named on the page | Right team, check | Shown running it | Team inbox | Not found",
+  "host_handler_name": "Person who handles ops at Host, or 'Same as main company'",
+  "host_handler_role": "Their role/context (e.g. 'Client Engagement; runs brand campaigns') or ''",
+  "host_contact": "Host handler email/phone, or 'Same as main company'",
+  "host_decision_maker_name": "Host decision maker (CEO/VP/Director), or 'Same as main company'",
+  "host_decision_maker_role": "Their title or ''",
+  "host_decision_maker_email": "Host DM email, or 'Same as main company'",
+  "main_company_contact": "Main company email/phone, or 'Not found'",
+  "main_company_dm_name": "Main company decision maker name, or 'Not found'",
+  "main_company_dm_role": "Their title/role or ''",
+  "main_company_dm_email": "Main company DM email, or 'Not found'",
+  "fit_for_creators": "High | Medium | Low",
+  "pitch_from": "Now | Date/timeframe",
+  "campaign_type": "Hackathon | Competition | Bootcamp | Hiring Challenge | Job Drive",
+  "who_it_is_for": "IT | Both | Non-IT",
+  "country": "India",
+  "city": "e.g. 'Online' or 'Bengaluru' or 'Pune, Hyderabad, Delhi'",
+  "notes": "Actionable BD notes: deadlines, prize pool, team size, multi-event deal opportunity, barter vs budget, creator fit, and who runs ops vs sign-ups.",
+  "what_changed": "New row",
+  "page_checked_on": "{today_ddmmyy}"
+}}
+"""
+
+    if provider == "openai":
+        raw_text, citation_urls = _run_openai_search(instruction, resolved_key, model)
+        data = _extract_json_block(raw_text, repair_api_key=resolved_key, repair_model=model)
+    else:
+        raw_text, citation_urls = _run_gemini_search(instruction, resolved_key, model)
+        data = _extract_json_block(raw_text)
+
+    if not data.get("campaign_link_url") and citation_urls:
+        data["campaign_link_url"] = citation_urls[0]
+
+    conf = str(data.get("first_contact_confidence") or "none").lower()
+    if conf not in ("green", "yellow", "orange", "none"):
+        conf = "yellow" if data.get("first_contact") not in (None, "", "Not found") else "none"
+    data["first_contact_confidence"] = conf
+
+    fit = str(data.get("fit_for_creators") or "Medium")
+    if fit not in ("High", "Medium", "Low"):
+        fit = "Medium"
+    data["fit_for_creators"] = fit
+
+    dstat = str(data.get("date_status") or "Confirmed")
+    if dstat not in ("Confirmed", "Estimated", "Unverified"):
+        dstat = "Confirmed"
+    data["date_status"] = dstat
+    data["page_checked_on"] = today_ddmmyy
+
+    return CampaignCalendarRow(**data)
 
 
 def discover_additional_competitors(

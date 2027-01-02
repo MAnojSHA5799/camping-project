@@ -306,6 +306,36 @@ tbody tr:hover {
   border: 1px solid rgba(59, 130, 246, 0.35);
 }
 
+.email-pill-green {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  padding: 4px 8px;
+  border-radius: 6px;
+  display: inline-block;
+  font-size: 0.8rem;
+}
+
+.email-pill-yellow {
+  background: rgba(234, 179, 8, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  padding: 4px 8px;
+  border-radius: 6px;
+  display: inline-block;
+  font-size: 0.8rem;
+}
+
+.email-pill-orange {
+  background: rgba(249, 115, 22, 0.22);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.5);
+  padding: 4px 8px;
+  border-radius: 6px;
+  display: inline-block;
+  font-size: 0.8rem;
+}
+
 .outsource-card {
   background: var(--bg);
   border: 1px solid var(--border);
